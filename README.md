@@ -1,4 +1,4 @@
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/mgflast/zarrfile/blob/master/LICENSE.txt)
+[![License: BSD-3](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://github.com/mgflast/zarrfile/blob/master/LICENSE.txt)
 [![Downloads](https://img.shields.io/pypi/dm/zarrfile)](https://pypi.org/project/zarrfile/)
 ![Last Commit](https://img.shields.io/github/last-commit/mgflast/zarrfile)
 
