@@ -55,6 +55,27 @@ def _default_chunks(shape):
     return tuple(min(dim, _MAX_CHUNK) for dim in shape)
 
 
+_ZARR_DIR_MARKERS = (".zgroup", ".zarray", ".zattrs", "zarr.json")
+
+
+def _check_replaceable(path):
+    """Raise unless whatever is at ``path`` may be deleted to write a new store there: a zarr
+    store (directory or zip), an empty directory, or an empty file. Anything else - in particular
+    a directory of other data - is never deleted, whatever ``overwrite`` says."""
+    if not os.path.lexists(path):
+        return
+    if os.path.islink(path):
+        raise ValueError("Refusing to overwrite {!r}: it is a symbolic link".format(path))
+    if os.path.isdir(path):
+        entries = os.listdir(path)
+        if not entries or any(m in entries for m in _ZARR_DIR_MARKERS):
+            return
+        raise ValueError("Refusing to overwrite {!r}: it is a directory that is not a zarr store".format(path))
+    if os.path.getsize(path) == 0 or _is_zip_store(path):
+        return
+    raise ValueError("Refusing to overwrite {!r}: it is a file that is not a zarr store".format(path))
+
+
 def _is_zip_store(path):
     """True if ``path`` is an existing single-file (ZipStore) zarr rather than a directory."""
     if os.path.isdir(path):
@@ -97,6 +118,7 @@ class ZarrObject(MrcObject):
                 raise ValueError(
                     "File {!r} already exists; pass overwrite=True to replace it".format(name)
                 )
+            _check_replaceable(name)   # fail before any work, not only when the data is written
             self._create_default_attributes()
             self._read_only = False
             self._needs_write = True
@@ -185,6 +207,7 @@ class ZarrObject(MrcObject):
     def _open_write_store(self):
         """Create a fresh store for writing, clearing any existing target."""
         path = self._path
+        _check_replaceable(path)   # again: something else may have appeared there since new()
         if self._store_type == "zip":
             if os.path.exists(path):
                 os.remove(path)
