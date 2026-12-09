@@ -184,11 +184,45 @@ def test_store_zip_is_single_file(tmp_path, vol):
 
 # --- format flag / dispatch -----------------------------------------------------------
 
-def test_default_format_is_zarr(tmp_path, vol):
-    # No recognised extension -> defaults to zarr, and the path is normalised to .zarr.
-    with zarrfile.new(str(tmp_path / "out"), overwrite=True) as m:
+def test_unrecognised_name_is_written_as_mrc_unchanged(tmp_path, vol):
+    # Only a name ending in .zarr becomes a Zarr store; anything else is written as MRC under
+    # exactly the name given, as mrcfile would.
+    for name in ("out", "out.tmp", "out.mrc.gz"):
+        with zarrfile.new(str(tmp_path / name), overwrite=True) as m:
+            m.set_data(vol)
+        assert (tmp_path / name).is_file()
+        assert not (tmp_path / (name + ".zarr")).exists()
+        np.testing.assert_array_equal(mrcfile.read(str(tmp_path / name)), vol)
+
+
+def test_directory_store_rewritten_in_place(tmp_path, vol):
+    # Overwriting keeps the directory, so an exclusive os.mkdir by someone else keeps failing.
+    path = str(tmp_path / "claim.zarr")
+    os.mkdir(path)
+    inode = os.stat(path).st_ino
+    for _ in range(2):
+        with zarrfile.new(path, overwrite=True) as m:
+            m.set_data(vol)
+    assert os.stat(path).st_ino == inode
+    np.testing.assert_array_equal(zarrfile.read(path), vol)
+
+
+def test_unfinished_store_is_refused(tmp_path, vol):
+    path = str(tmp_path / "partial.zarr")
+    with zarrfile.new(path, overwrite=True) as m:
         m.set_data(vol)
-    assert (tmp_path / "out.zarr").exists()
+    os.remove(os.path.join(path, ".zattrs"))   # the attributes are written last
+    with pytest.raises(ValueError):
+        zarrfile.open(path)
+
+
+def test_overwrite_never_deletes_other_data(tmp_path, vol):
+    path = tmp_path / "dataset.zarr"
+    (path / "raw").mkdir(parents=True)
+    (path / "raw" / "keep.txt").write_text("x")
+    with pytest.raises(ValueError):
+        zarrfile.new(str(path), overwrite=True)
+    assert (path / "raw" / "keep.txt").exists()
 
 
 def test_explicit_mrc_format_writes_real_mrc(tmp_path, vol):

@@ -48,12 +48,20 @@ with mrcfile.open("segmentation.zarr") as m:
 
 | `format`        | result                                                        |
 |-----------------|---------------------------------------------------------------|
-| `None` (default)| infer from extension; unknown → **Zarr**                      |
+| `None` (default)| `.zarr` → Zarr; any other name → real MRC, name unchanged     |
 | `"zarr"`        | force Zarr (`.zarr`)                                           |
 | `"mrc"`         | force real MRC (`.mrc`) via `mrcfile`                          |
 
-The output filename's extension is normalised to match the chosen format, so what's on
-disk always reflects what's in it.
+Without `format`, a file is written under exactly the name given: only a name ending in
+`.zarr` becomes a Zarr store, and anything else (`x.mrc`, `x.mrc.gz`, `x.tmp`) is written
+as MRC, as `mrcfile` would. Only an explicit `format` that contradicts the extension changes
+it (`format="zarr"` for `x.mrc` writes `x.zarr`).
+
+`overwrite=True` only ever replaces a Zarr store, an empty directory or an empty file; any
+other directory or file at the path raises `ValueError` and is left alone. A directory store
+is rewritten in place (the directory itself is kept), with its attributes written last; a
+store without them is unfinished, and `open()` refuses it, as `mrcfile` refuses a truncated
+file.
 
 ### Store layout
 

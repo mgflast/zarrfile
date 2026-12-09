@@ -76,6 +76,22 @@ def _check_replaceable(path):
     raise ValueError("Refusing to overwrite {!r}: it is a file that is not a zarr store".format(path))
 
 
+def _clear_directory(path):
+    """Empty a directory store but keep the directory. The attributes file goes first, so a
+    reader sees the store as unfinished from the first deletion on."""
+    for marker in (".zattrs", "zarr.json"):
+        try:
+            os.remove(os.path.join(path, marker))
+        except FileNotFoundError:
+            pass
+    for entry in os.listdir(path):
+        full = os.path.join(path, entry)
+        if os.path.isdir(full) and not os.path.islink(full):
+            shutil.rmtree(full)
+        else:
+            os.remove(full)
+
+
 def _is_zip_store(path):
     """True if ``path`` is an existing single-file (ZipStore) zarr rather than a directory."""
     if os.path.isdir(path):
@@ -205,18 +221,26 @@ class ZarrObject(MrcObject):
         }]
 
     def _open_write_store(self):
-        """Create a fresh store for writing, clearing any existing target."""
+        """Open the store for writing, clearing any existing target.
+
+        A directory store is rewritten in place: its contents are removed (the attributes file
+        first, which marks the store as unfinished) but the directory itself is kept, so the path
+        never stops existing - like an .mrc rewritten in place. Software that claims an output by
+        creating it exclusively (os.mkdir) therefore keeps its claim while the store is rewritten.
+        A zip store is written to a temporary file and renamed over the target when complete.
+        """
         path = self._path
         _check_replaceable(path)   # again: something else may have appeared there since new()
         if self._store_type == "zip":
-            if os.path.exists(path):
-                os.remove(path)
-            return zarr.ZipStore(path, mode="w")
+            self._zip_target = path
+            return zarr.ZipStore("{}.tmp-{}".format(path, os.getpid()), mode="w")
         # directory (OME-Zarr)
         if os.path.isdir(path):
-            shutil.rmtree(path)
-        elif os.path.exists(path):
-            os.remove(path)
+            _clear_directory(path)
+        else:
+            if os.path.exists(path):
+                os.remove(path)   # an empty file (see _check_replaceable)
+            os.makedirs(path, exist_ok=True)
         return zarr.DirectoryStore(path)
 
     def _serialize(self):
@@ -225,15 +249,20 @@ class ZarrObject(MrcObject):
         attrs[_MULTISCALES_ATTR] = self._ngff_multiscales(store_arr.shape)
         chunks = self._chunks if self._chunks is not None else _default_chunks(store_arr.shape)
 
+        self._zip_target = None
         store = self._open_write_store()
         try:
             root = zarr.group(store=store)
             root.array(_DATA_KEY, store_arr, chunks=chunks, compressor=self._blosc(),
                        dimension_separator="/")
+            # The attributes (header, voxel size) are written LAST: a store without them is
+            # unfinished, and open() refuses it - as a truncated .mrc fails to open.
             root.attrs.update(attrs)
         finally:
             if hasattr(store, "close"):
                 store.close()
+        if self._zip_target is not None:
+            os.replace(store.path, self._zip_target)   # complete file, renamed into place
         self._needs_write = False
 
     def flush(self):
@@ -249,6 +278,14 @@ class ZarrObject(MrcObject):
         return zarr.DirectoryStore(self._path), False
 
     def _load(self, header_only, lazy):
+        if not os.path.exists(self._path):
+            raise FileNotFoundError("No such file or zarr store: {!r}".format(self._path))
+        if os.path.isdir(self._path) and not os.path.exists(os.path.join(self._path, ".zattrs")):
+            # No attributes file: an empty claim directory, or a store that is still being written
+            # (or whose write was interrupted). Its chunks would read as zeros, so refuse it, as
+            # mrcfile refuses a truncated .mrc.
+            raise ValueError("{!r} is not a complete zarr store (it is empty, still being written, "
+                             "or its write was interrupted)".format(self._path))
         store, is_zip = self._open_read_store()
         keep_store_open = False
         try:
