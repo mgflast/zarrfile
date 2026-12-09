@@ -18,25 +18,23 @@ pip install zarrfile
 ```python
 import zarrfile as mrcfile   # the only change
 
-with mrcfile.new("tomo__ribosome.zarr", overwrite=True) as m:
-    m.set_data(segmentation)
-    m.voxel_size = 10.0
-
-with mrcfile.open("tomo__ribosome.zarr") as m:   # or a .mrc
+# read an .mrc
+with mrcfile.open("tomogram.mrc") as m:
     data = m.data
-    apix = m.voxel_size.x
+    voxel_size = m.voxel_size
+
+# save it as .zarr
+with mrcfile.new("tomogram.zarr", overwrite=True) as m:
+    m.set_data(data)
+    m.voxel_size = voxel_size
+
+# read the .zarr, exactly as an .mrc
+with mrcfile.open("tomogram.zarr") as m:
+    print(m.data.shape, m.voxel_size.x)
 ```
 
 `open`, `mmap`, `new`, `read`, and `write` work as in mrcfile; `.zarr` stores are opened read-only and rewritten with `new`. A name ending in `.zarr` is written as a Zarr store; any other name is written as MRC, exactly as mrcfile would. The full MRC header is kept inside the store, so pixel size and dimensions survive a round trip between `.mrc` and `.zarr`.
 
 Compression is lossless (Blosc + zstd). Sparse 8-bit segmentations shrink to a small fraction of their `.mrc` size.
-
-## See our other tools
-
-<p align="center">
-  <a href="https://github.com/bionanopatterning/Ais"><img src="https://github.com/bionanopatterning/Ais/raw/master/docs/res/ais_banner.png" width="32%"></a>
-  <a href="https://github.com/mgflast/easymode"><img src="https://github.com/mgflast/easymode/raw/master/assets/easymode_banner.png" width="32%"></a>
-  <a href="https://github.com/bionanopatterning/Pom"><img src="https://github.com/bionanopatterning/Pom/raw/main/docs/res/pom_banner.png" width="32%"></a>
-</p>
 
 Mart So-Last, 2026 | mgflast@gmail.com
