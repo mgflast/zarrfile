@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zarrfile"
+version = "0.1.0"
+description = "A drop-in, compressed replacement for the mrcfile module, backed by Zarr."
+readme = "README.md"
+requires-python = ">=3.8"
+authors = [{ name = "Mart Last" }]
+license = { text = "GPL-3.0-or-later" }
+keywords = ["cryo-EM", "cryo-ET", "mrc", "mrcfile", "zarr", "compression", "tomography"]
+dependencies = [
+    "numpy>=1.20",
+    "mrcfile>=1.4",
+    # Python 3.9 support => stay on the zarr v2 API line.
+    "zarr>=2.16,<3",
+    "numcodecs>=0.11",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+zarrfile = ["py.typed"]
