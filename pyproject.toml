@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "A drop-in, compressed replacement for the mrcfile module, backed by Zarr."
 readme = "README.md"
 requires-python = ">=3.8"
-authors = [{ name = "Mart Last" }]
+authors = [{ name = "Mart So-Last", email = "mgflast@gmail.com" }]
 license = { text = "GPL-3.0-or-later" }
 keywords = ["cryo-EM", "cryo-ET", "mrc", "mrcfile", "zarr", "compression", "tomography"]
 dependencies = [
@@ -21,6 +21,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
+
+[project.urls]
+homepage = "https://github.com/mgflast/zarrfile"
+repository = "https://github.com/mgflast/zarrfile"
 
 [tool.setuptools.packages.find]
 where = ["src"]
