@@ -287,8 +287,9 @@ def _header_from_attrs(attrs, shape, dtype):
     blob = attrs.get(_HEADER_ATTR)
     if blob is not None:
         raw = base64.b64decode(blob)
-        # frombuffer is read-only; copy so callers can inspect freely.
-        return np.frombuffer(raw, dtype=HEADER_DTYPE).view(np.recarray).copy()
+        # frombuffer is read-only; copy so callers can inspect freely. Reshape to a 0-d record,
+        # as mrcfile's header is: a (1,) array would make header.nx and voxel_size 1-element arrays.
+        return np.frombuffer(raw, dtype=HEADER_DTYPE).copy().reshape(()).view(np.recarray)
     return _synthesize_header(shape, dtype, _voxel_from_multiscales(attrs, len(shape)))
 
 
