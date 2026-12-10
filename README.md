@@ -35,6 +35,12 @@ with mrcfile.open("tomogram.zarr") as m:
 
 `open`, `mmap`, `new`, `read`, and `write` work as in mrcfile; `.zarr` stores are opened read-only and rewritten with `new`. A name ending in `.zarr` is written as a Zarr store; any other name is written as MRC, exactly as mrcfile would. The full MRC header is kept inside the store, so pixel size and dimensions survive a round trip between `.mrc` and `.zarr`.
 
+From the command line:
+
+```bash
+zarrfile convert tomogram.mrc tomogram.zarr
+```
+
 Compression is lossless (Blosc + zstd). Sparse 8-bit segmentations shrink to a small fraction of their `.mrc` size.
 
 Mart So-Last, 2026 | mgflast@gmail.com
