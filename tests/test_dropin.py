@@ -216,6 +216,26 @@ def test_unfinished_store_is_refused(tmp_path, vol):
         zarrfile.open(path)
 
 
+def test_interrupted_write_is_not_retried(tmp_path, vol, monkeypatch):
+    # A write interrupted in close() (e.g. SIGTERM) must not come back from __del__ after the
+    # caller removed the store.
+    import gc, shutil, zarr
+    path = str(tmp_path / "claim.zarr")
+
+    def interrupted(*a, **k):
+        raise SystemExit(1)
+    monkeypatch.setattr(zarr.hierarchy.Group, "array", interrupted)
+    m = zarrfile.new(path, overwrite=True)
+    m.set_data(vol)
+    with pytest.raises(SystemExit):
+        m.close()
+    monkeypatch.undo()
+    shutil.rmtree(path)
+    del m
+    gc.collect()
+    assert not os.path.exists(path)
+
+
 def test_overwrite_never_deletes_other_data(tmp_path, vol):
     path = tmp_path / "dataset.zarr"
     (path / "raw").mkdir(parents=True)

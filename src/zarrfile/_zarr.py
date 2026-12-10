@@ -320,13 +320,18 @@ class ZarrObject(MrcObject):
     def close(self):
         if self._closed:
             return
-        if self._mode == "w" and self._needs_write:
-            self._serialize()
-        if self._store is not None:
-            self._store.close()
-            self._store = None
-        self._data = None
-        self._closed = True
+        try:
+            if self._mode == "w" and self._needs_write:
+                self._serialize()
+        finally:
+            # Closed even if the write failed or was interrupted: otherwise __del__ would write the
+            # store again later, after the caller may have removed it.
+            self._needs_write = False
+            if self._store is not None:
+                self._store.close()
+                self._store = None
+            self._data = None
+            self._closed = True
 
     def __enter__(self):
         return self

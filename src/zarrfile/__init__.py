@@ -13,7 +13,7 @@ Reads auto-detect the format from the file; writes default to Zarr but honour an
 ``format=`` flag or a recognised extension (``.mrc`` stays real MRC).
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 import mrcfile as _mrcfile
 
