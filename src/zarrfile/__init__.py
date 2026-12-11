@@ -6,23 +6,24 @@ Import it in place of mrcfile::
 
 and every ``open``/``new``/``mmap``/``read`` call keeps working. Real ``.mrc`` files are
 handed straight to the installed :mod:`mrcfile` (bit-identical behaviour), while ``.zarr``
-paths use a compressed, single-file Zarr ``ZipStore`` backend that stores the full MRC
-header -- so pixel size and volume dimensions round-trip losslessly.
+paths use a compressed Zarr backend that stores the full MRC header -- so pixel size and volume
+dimensions round-trip losslessly. New stores are single zip files by default; set the environment
+variable ``ZARRFILE_STORE=dir`` (or pass ``store='dir'``) for directory stores.
 
 Reads auto-detect the format from the file; writes default to Zarr but honour an explicit
 ``format=`` flag or a recognised extension (``.mrc`` stays real MRC).
 """
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 import mrcfile as _mrcfile
 
 from ._dispatch import detect_kind_for_read, resolve_write, ZARR, MRC
-from ._zarr import ZarrObject
+from ._zarr import ZarrObject, default_store
 
 __all__ = [
     "open", "mmap", "new", "read", "write", "validate", "new_mmap", "open_async",
-    "ZarrObject", "__version__",
+    "ZarrObject", "default_store", "__version__",
 ]
 
 
@@ -54,7 +55,7 @@ def mmap(name, mode="r", permissive=False):
 
 
 def new(name, data=None, overwrite=False, format=None, compression=None,
-        lossy=None, chunks=None, clevel=5, compressor=None, store="dir"):
+        lossy=None, chunks=None, clevel=5, compressor=None, store=None):
     """Create a new file for writing. Mirrors :func:`mrcfile.new`, plus storage controls.
 
     Args:
@@ -65,12 +66,13 @@ def new(name, data=None, overwrite=False, format=None, compression=None,
             otherwise defaults to ``'zarr'``.
         compression: Passed through to :func:`mrcfile.new` for the ``mrc`` path only.
         lossy: ``None`` (lossless, default), ``'uint8'`` or ``'float16'`` -- Zarr path only.
-        chunks: Explicit Zarr chunk shape (defaults to cubic 64-voxel chunks).
+        chunks: Explicit Zarr chunk shape (defaults to cubic 128-voxel chunks).
         clevel: Blosc/zstd compression level (Zarr path only).
         compressor: A custom numcodecs codec to use instead of the default (Zarr path only).
-        store: Zarr layout -- ``'dir'`` (default) writes an OME-Zarr directory store that
-            opens directly in ChimeraX / ImageJ / napari; ``'zip'`` writes a single file
-            (compact, but not openable by those viewers).
+        store: Zarr layout -- ``'zip'`` writes a single file; ``'dir'`` writes an OME-Zarr
+            directory store (one file per chunk) that opens directly in ChimeraX / ImageJ /
+            napari. ``None`` (default): :func:`default_store`, i.e. ``'zip'`` unless the
+            environment variable ZARRFILE_STORE is ``dir``.
     """
     kind, path = resolve_write(name, format)
     if kind == MRC:

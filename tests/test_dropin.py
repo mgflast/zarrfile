@@ -141,7 +141,7 @@ def test_lossy_smaller_than_lossless(tmp_path, prob):
 
 def test_ome_zarr_directory_layout(tmp_path, vol):
     path = str(tmp_path / "v.zarr")
-    with zarrfile.new(path, overwrite=True) as m:
+    with zarrfile.new(path, overwrite=True, store="dir") as m:
         m.set_data(vol)
         m.voxel_size = (7.5, 7.5, 12.0)
 
@@ -164,7 +164,7 @@ def test_ome_zarr_reads_via_ome_zarr_py(tmp_path, vol):
     ome_io = pytest.importorskip("ome_zarr.io")
     ome_reader = pytest.importorskip("ome_zarr.reader")
     path = str(tmp_path / "v.zarr")
-    with zarrfile.new(path, overwrite=True) as m:
+    with zarrfile.new(path, overwrite=True, store="dir") as m:
         m.set_data(vol)
         m.voxel_size = 8.0
     node = list(ome_reader.Reader(ome_io.parse_url(path, mode="r"))())[0]
@@ -201,7 +201,7 @@ def test_directory_store_rewritten_in_place(tmp_path, vol):
     os.mkdir(path)
     inode = os.stat(path).st_ino
     for _ in range(2):
-        with zarrfile.new(path, overwrite=True) as m:
+        with zarrfile.new(path, overwrite=True, store="dir") as m:
             m.set_data(vol)
     assert os.stat(path).st_ino == inode
     np.testing.assert_array_equal(zarrfile.read(path), vol)
@@ -209,7 +209,7 @@ def test_directory_store_rewritten_in_place(tmp_path, vol):
 
 def test_unfinished_store_is_refused(tmp_path, vol):
     path = str(tmp_path / "partial.zarr")
-    with zarrfile.new(path, overwrite=True) as m:
+    with zarrfile.new(path, overwrite=True, store="dir") as m:
         m.set_data(vol)
     os.remove(os.path.join(path, ".zattrs"))   # the attributes are written last
     with pytest.raises(ValueError):
@@ -225,7 +225,7 @@ def test_interrupted_write_is_not_retried(tmp_path, vol, monkeypatch):
     def interrupted(*a, **k):
         raise SystemExit(1)
     monkeypatch.setattr(zarr.hierarchy.Group, "array", interrupted)
-    m = zarrfile.new(path, overwrite=True)
+    m = zarrfile.new(path, overwrite=True, store="dir")
     m.set_data(vol)
     with pytest.raises(SystemExit):
         m.close()
@@ -299,3 +299,47 @@ def test_mrc_to_zarr_to_mrc_roundtrip(tmp_path, vol):
         np.testing.assert_array_equal(a.data, b.data)
         assert float(a.voxel_size.x) == pytest.approx(float(b.voxel_size.x))
         assert float(a.voxel_size.z) == pytest.approx(float(b.voxel_size.z))
+
+
+def test_default_store_is_one_zip_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("ZARRFILE_STORE", raising=False)
+    path = str(tmp_path / "v.zarr")
+    data = np.zeros((40, 300, 300), np.int8)
+    data[5:10, 100:200, 100:200] = 100
+    zarrfile.write(path, data, voxel_size=10.0)
+    assert os.path.isfile(path) and zarrfile.default_store() == "zip"
+    np.testing.assert_array_equal(zarrfile.read(path), data)
+    assert float(zarrfile.open(path).voxel_size.x) == pytest.approx(10.0)
+
+
+def test_store_from_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("ZARRFILE_STORE", "dir")
+    path = str(tmp_path / "v.zarr")
+    zarrfile.write(path, np.ones((4, 4, 4), np.float32))
+    assert os.path.isdir(path)
+    zarrfile.write(path, np.ones((4, 4, 4), np.float32), overwrite=True, store="zip")   # argument wins
+    assert os.path.isfile(path)
+    monkeypatch.setenv("ZARRFILE_STORE", "tar")
+    with pytest.raises(ValueError):
+        zarrfile.new(str(tmp_path / "w.zarr"))
+
+
+def test_empty_chunks_are_not_written(tmp_path):
+    path = str(tmp_path / "v.zarr")
+    data = np.zeros((256, 256, 256), np.int8)
+    data[:10, :10, :10] = 7                     # one of the 8 chunks holds anything
+    zarrfile.write(path, data, store="dir")
+    chunk_files = [f for _, _, fs in os.walk(os.path.join(path, "0")) for f in fs if not f.startswith(".")]
+    assert len(chunk_files) == 1
+    np.testing.assert_array_equal(zarrfile.read(path), data)
+
+
+def test_zip_replaces_directory_store_and_claim_file(tmp_path):
+    path = str(tmp_path / "v.zarr")
+    zarrfile.write(path, np.ones((4, 4, 4), np.float32), store="dir")
+    zarrfile.write(path, np.full((4, 4, 4), 2, np.float32), overwrite=True, store="zip")
+    assert os.path.isfile(path) and zarrfile.read(path)[0, 0, 0] == 2
+    claim = str(tmp_path / "claim.zarr")
+    open(claim, "xb").close()                    # an exclusive claim, as Ais and easymode make it
+    zarrfile.write(claim, np.ones((4, 4, 4), np.float32), overwrite=True, store="zip")
+    assert zarrfile.read(claim).shape == (4, 4, 4)

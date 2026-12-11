@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import mrcfile
 import pytest
@@ -42,3 +44,16 @@ def test_convert_truncated_input(tmp_path):
     with pytest.raises(SystemExit):
         main(["convert", str(src), str(tmp_path / "out.zarr")])
     assert not (tmp_path / "out.zarr").exists()
+
+
+def test_convert_store_argument(tmp_path, monkeypatch):
+    monkeypatch.setenv("ZARRFILE_STORE", "zip")
+    path = str(tmp_path / "v.zarr")
+    data = np.arange(27, dtype=np.float32).reshape(3, 3, 3)
+    zarrfile.write(path, data, voxel_size=4.0)
+    main(["convert", path, path, "--overwrite", "--store", "dir"])     # in place, zip -> directory
+    assert os.path.isdir(path)
+    main(["convert", path, path, "--overwrite", "--store", "zip"])     # and back
+    assert os.path.isfile(path)
+    np.testing.assert_array_equal(zarrfile.read(path), data)
+    assert float(zarrfile.open(path).voxel_size.x) == 4.0

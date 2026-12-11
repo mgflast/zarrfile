@@ -5,7 +5,7 @@
 ## zarrfile
 ### a compressed, drop-in replacement for mrcfile
 
-zarrfile has the same API as [mrcfile](https://github.com/ccpem/mrcfile), but can also store volumes as compressed [Zarr](https://zarr.dev) stores. `.mrc` files are passed straight to mrcfile and behave exactly as before; `.zarr` paths are read and written as OME-Zarr directories, which open in napari, Fiji, and ChimeraX. Used by [Ais](https://github.com/mgflast/Ais), [easymode](https://github.com/mgflast/easymode), and [Pom](https://github.com/bionanopatterning/Pom) to read and write segmentations in either format.
+zarrfile has the same API as [mrcfile](https://github.com/ccpem/mrcfile), but can also store volumes as compressed [Zarr](https://zarr.dev) stores. `.mrc` files are passed straight to mrcfile and behave exactly as before; `.zarr` paths are read and written as OME-Zarr stores. Used by [Ais](https://github.com/mgflast/Ais), [easymode](https://github.com/mgflast/easymode), and [Pom](https://github.com/mgflast/Pom) to read and write segmentations in either format.
 
 ### installation
 
@@ -42,5 +42,19 @@ zarrfile convert tomogram.mrc tomogram.zarr
 ```
 
 Compression is lossless (Blosc + zstd). Sparse 8-bit segmentations shrink to a small fraction of their `.mrc` size.
+
+### zip or directory
+
+A new `.zarr` is a single zip file by default. A directory store opens directly in napari, Fiji, and ChimeraX, but holds one file per chunk, which can exhaust a file-count quota on a cluster file system. To write directory stores instead:
+
+```bash
+export ZARRFILE_STORE=dir
+```
+
+or pass `store="dir"` (or `"zip"`) to `new` or `write`. Both kinds are read the same way. To convert a store from one kind to the other, in place:
+
+```bash
+zarrfile convert tomogram.zarr tomogram.zarr --overwrite --store zip
+```
 
 Mart So-Last, 2026 | mgflast@gmail.com

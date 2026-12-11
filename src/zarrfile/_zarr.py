@@ -5,10 +5,12 @@ makes an MRC object behave like one -- ``set_data``, the ``voxel_size`` getter/s
 header synthesis, dimension/stat updates -- is inherited *unchanged* from mrcfile and is
 therefore byte-for-byte identical. This class only adds the storage layer.
 
-The store is written as **OME-Zarr / OME-NGFF v0.4** so it opens directly in ChimeraX
-(chimerax-ome-zarr), ImageJ/Fiji and napari with no per-file conversion step:
+The store is written as **OME-Zarr / OME-NGFF v0.4**. By default it is a single zip file (one
+file per volume, which keeps file-count quotas on cluster file systems in check). With
+``store='dir'``, or ``ZARRFILE_STORE=dir`` in the environment, it is a directory store that opens
+directly in ChimeraX (chimerax-ome-zarr), ImageJ/Fiji and napari:
 
-    <name>.zarr/                 # directory store
+    <name>.zarr/                 # directory store (the zip holds the same entries)
         .zattrs                  # { "multiscales": [...], "mrc_header": <b64>, ... }
         .zgroup
         0/                       # the full-resolution array (single level; no pyramid)
@@ -44,8 +46,19 @@ _MULTISCALES_ATTR = "multiscales"
 _NGFF_VERSION = "0.4"
 _SPACE_UNIT = "angstrom"
 
-_MAX_CHUNK = 64  # cubic chunk edge; balances compression ratio against partial-read cost
+_MAX_CHUNK = 128  # cubic chunk edge; a directory store has one file per chunk
+_STORE_ENV = "ZARRFILE_STORE"
+_STORE_TYPES = ("zip", "dir")
 _ZIP_MAGIC = b"PK\x03\x04"
+
+
+def default_store():
+    """The store type new .zarr volumes get when ``store`` is not given: ``'zip'`` (one file),
+    or ``'dir'`` when the environment variable ZARRFILE_STORE is set to ``dir``."""
+    value = os.environ.get(_STORE_ENV, "zip").strip().lower() or "zip"
+    if value not in _STORE_TYPES:
+        raise ValueError("{}={!r}: use 'zip' or 'dir'".format(_STORE_ENV, value))
+    return value
 
 
 def _default_chunks(shape):
@@ -56,6 +69,16 @@ def _default_chunks(shape):
 
 
 _ZARR_DIR_MARKERS = (".zgroup", ".zarray", ".zattrs", "zarr.json")
+
+
+class _NewZipStore(zarr.ZipStore):
+    """A zip store written from scratch. zarr deletes the chunks it does not write because they
+    are all zero; a zip cannot delete, but a new one never holds them, so they are reported absent."""
+
+    def __delitem__(self, key):
+        if key in self:
+            raise NotImplementedError("a zip store cannot delete {!r}".format(key))
+        raise KeyError(key)
 
 
 def _check_replaceable(path):
@@ -112,7 +135,7 @@ class ZarrObject(MrcObject):
 
     def __init__(self, name, mode="r", overwrite=False, header_only=False,
                  lazy=False, lossy=None, chunks=None, clevel=5, compressor=None,
-                 store="dir"):
+                 store=None):
         super(ZarrObject, self).__init__()
         self._path = name
         self._mode = mode
@@ -125,11 +148,13 @@ class ZarrObject(MrcObject):
         self._chunks = chunks
         self._clevel = clevel
         self._compressor = compressor
-        self._store_type = store    # 'dir' (OME-Zarr, viewer-openable) or 'zip' (single file)
+        self._store_type = store    # 'zip' (single file) or 'dir' (viewer-openable); None: default_store()
 
         if mode == "w":
-            if store not in ("dir", "zip"):
-                raise ValueError("store must be 'dir' or 'zip', not {!r}".format(store))
+            if store is None:
+                self._store_type = default_store()
+            elif store not in _STORE_TYPES:
+                raise ValueError("store must be 'zip' or 'dir', not {!r}".format(store))
             if not overwrite and os.path.exists(name):
                 raise ValueError(
                     "File {!r} already exists; pass overwrite=True to replace it".format(name)
@@ -227,13 +252,14 @@ class ZarrObject(MrcObject):
         first, which marks the store as unfinished) but the directory itself is kept, so the path
         never stops existing - like an .mrc rewritten in place. Software that claims an output by
         creating it exclusively (os.mkdir) therefore keeps its claim while the store is rewritten.
-        A zip store is written to a temporary file and renamed over the target when complete.
+        A zip store is written to a temporary file and renamed over the target when complete
+        (a directory store at the target is removed just before).
         """
         path = self._path
         _check_replaceable(path)   # again: something else may have appeared there since new()
         if self._store_type == "zip":
             self._zip_target = path
-            return zarr.ZipStore("{}.tmp-{}".format(path, os.getpid()), mode="w")
+            return _NewZipStore("{}.tmp-{}".format(path, os.getpid()), mode="w")
         # directory (OME-Zarr)
         if os.path.isdir(path):
             _clear_directory(path)
@@ -254,7 +280,7 @@ class ZarrObject(MrcObject):
         try:
             root = zarr.group(store=store)
             root.array(_DATA_KEY, store_arr, chunks=chunks, compressor=self._blosc(),
-                       dimension_separator="/")
+                       dimension_separator="/", write_empty_chunks=False)   # all-zero chunks read back as 0
             # The attributes (header, voxel size) are written LAST: a store without them is
             # unfinished, and open() refuses it - as a truncated .mrc fails to open.
             root.attrs.update(attrs)
@@ -262,6 +288,9 @@ class ZarrObject(MrcObject):
             if hasattr(store, "close"):
                 store.close()
         if self._zip_target is not None:
+            if os.path.isdir(self._zip_target) and not os.path.islink(self._zip_target):
+                _check_replaceable(self._zip_target)
+                shutil.rmtree(self._zip_target)        # a directory store being replaced by a zip
             os.replace(store.path, self._zip_target)   # complete file, renamed into place
         self._needs_write = False
 
